@@ -371,7 +371,7 @@ class FlutterFileDialogPluginSaveFileToDirectoryTest {
     }
 
     @Test
-    fun `saveFileToDirectory - should reply file_create_failed when file cannot be created`() {
+    fun `saveFileToDirectory - should reply save_file_failed when file cannot be created`() {
         val treeRoot = mock(DocumentFile::class.java)
         `when`(treeRoot.createFile("text/plain", "file.txt")).thenReturn(null)
 
@@ -379,7 +379,7 @@ class FlutterFileDialogPluginSaveFileToDirectoryTest {
         val result = callSaveFileToDirectory(subdirPlugin, "file.txt")
 
         assertEquals(1, result.completionCount)
-        assertEquals("file_create_failed", result.lastErrorCode)
+        assertEquals("save_file_failed", result.lastErrorCode)
         assertEquals("Failed to create the target file", result.lastErrorMessage)
     }
 }

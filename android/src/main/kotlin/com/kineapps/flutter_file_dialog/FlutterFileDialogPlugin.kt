@@ -299,7 +299,7 @@ class FlutterFileDialogPlugin internal constructor(
 
             if (newFile == null) {
                 throw DocumentSaveException(
-                        "file_create_failed",
+                        "save_file_failed",
                         "Failed to create the target file")
             }
 
