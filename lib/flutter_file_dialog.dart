@@ -22,7 +22,6 @@ class FlutterFileDialog {
   }
 
   /// Displays a dialog for picking a directory.
-  /// Always available on Android 24/iOS 13 and above.
   ///
   /// Returns the path of the picked directory or null if operation was cancelled.
   /// Throws exception on error. On Android a [PlatformException] with code

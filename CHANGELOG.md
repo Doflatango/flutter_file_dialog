@@ -1,8 +1,19 @@
 ## Unreleased
 
-- `saveFileToDirectory`: `fileName` may now contain subdirectories (for example `reports/2026/report.pdf`); missing directories are created automatically below the picked directory on Android and iOS. Absolute paths and `.`/`..` segments are rejected.
-- [iOS] If the `fileName` path is an existing directory, `saveFileToDirectory` now fails instead of reporting `file_already_exists` or deleting it when `replace` is true.
-- Deprecated `FlutterFileDialog.isPickDirectorySupported`, this method will be removed in the future.
+- `saveFileToDirectory`: `fileName` may now contain subdirectories (e.g. `reports/2026/report.pdf`); missing directories are created automatically on Android and iOS. Invalid paths (absolute paths, empty or `.`/`..` segments) fail with `invalid_arguments`, and directory creation failures report `directory_create_failed`.
+- Deprecated `FlutterFileDialog.isPickDirectorySupported`: always returns `true` since all supported platforms support `pickDirectory`.
+- Relaxed minimum SDK constraints to Flutter `>=3.32.0` / Dart `^3.8.0`.
+
+**Breaking Changes**
+
+- [Android] `saveFileToDirectory` when resolving the target directory or creating the file fails:
+  - Before: returned `null`
+  - Now: fails with `directory_create_failed` or `save_file_failed`
+- [iOS] `saveFileToDirectory` when the target path already exists:
+  - Target is a file: unchanged
+  - Target is a directory:
+    - Before: triggered `onFileExists` (`file_already_exists`) when `replace` is `false`, or deleted the directory when `replace` is `true`
+    - Now: always fails with `file_create_failed` (even when `replace` is `true`, to prevent accidental deletion)
 
 ## 3.3.8
 
