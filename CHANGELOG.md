@@ -1,8 +1,29 @@
 ## Unreleased
 
-- `saveFileToDirectory`: `fileName` may now contain subdirectories(for example `reports/2026/report.pdf`); missing directories are created automatically below the picked directory on Android and iOS. Absolute paths and `.`/`..` segments are rejected.
-- [iOS] If the `fileName` path is an existing directory, `saveFileToDirectory` now fails instead of reporting `file_already_exists`.
+- `saveFileToDirectory`: `fileName` may now contain subdirectories (for example `reports/2026/report.pdf`); missing directories are created automatically below the picked directory on Android and iOS. Absolute paths and `.`/`..` segments are rejected.
+- [iOS] If the `fileName` path is an existing directory, `saveFileToDirectory` now fails instead of reporting `file_already_exists` or deleting it when `replace` is true.
 - Deprecated `FlutterFileDialog.isPickDirectorySupported`, this method will be removed in the future.
+
+## 3.3.8
+
+- [Android] Removed the unused Kotlin Gradle Plugin classpath entry from the plugin's build script
+
+## 3.3.7
+
+- [Android] Migrated to built-in Kotlin: the plugin no longer applies the Kotlin Gradle Plugin, which clears Flutter's "plugins that apply KGP" warning on AGP 9 (#70). Apps on AGP 8 or with `android.builtInKotlin=false` keep building: Flutter applies the app's KGP to the plugin
+- [Example] Updated the Android example to AGP 9.3.1, Gradle 9.5.0 and KGP 2.4.20, which Flutter 3.50 builds without version warnings
+
+## 3.3.6
+
+- [Android] saveFileToDirectory now creates and writes the file on a background thread, so saving a large file to a storage provider that streams to a remote (e.g. rclone, Nextcloud) no longer blocks the UI (#67); it opens the new file the same way as saveFile (truncate mode "wt", falling back to "w"). Error codes are unchanged.
+
+## 3.3.5
+
+- [Android] Fix saveFileToDirectory failing on storage providers that stream to a remote (e.g. rclone, Nextcloud) (#64): the new file is written without truncating it, so a pipe returned by the provider no longer fails with "Illegal seek"; a missing output stream and other write failures now reply with a "save_file_failed" error ("security_exception" for a SecurityException) instead of escaping the method call
+
+## 3.3.4
+
+- [Android] Fix saving to storage providers that stream to a remote (e.g. rclone, Nextcloud) failing with "Illegal seek" (#62): the destination is opened in truncate mode ("wt"), and the plugin truncates the file itself only when the provider rejects that mode and the destination is a regular file
 
 ## 3.3.3
 

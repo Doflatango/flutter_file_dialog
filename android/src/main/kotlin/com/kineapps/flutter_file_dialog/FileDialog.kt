@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -317,8 +318,19 @@ class FileDialog(
                     return true
                 }
                 if (resultCode == Activity.RESULT_OK && data?.data != null) {
-                    val destinationFileUri = data.data
-                    saveFileOnBackground(this.sourceFile!!, destinationFileUri!!, isSourceFileTemp, result)
+                    val destinationFileUri = data.data!!
+                    val sourceFile = this.sourceFile!!
+                    val isSourceFileTemp = this.isSourceFileTemp
+                    saveOnBackground(result) {
+                        try {
+                            saveFile(sourceFile, destinationFileUri)
+                        } finally {
+                            if (isSourceFileTemp) {
+                                Log.d(LOG_TAG, "Deleting source file: ${sourceFile.path}")
+                                sourceFile.delete()
+                            }
+                        }
+                    }
                 } else {
                     Log.d(LOG_TAG, "Cancelled")
                     if (isSourceFileTemp) {
@@ -415,49 +427,14 @@ class FileDialog(
         return false
     }
 
-    private fun saveFileOnBackground(
-            sourceFile: File,
-            destinationFileUri: Uri,
-            isSourceFileTemp: Boolean,
-            result: MethodChannel.Result
-    ) {
-        val uiScope = CoroutineScope(Dispatchers.Main)
-        uiScope.launch {
-            try {
-                Log.d(LOG_TAG, "Saving file on background...")
-                val filePath = withContext(Dispatchers.IO) {
-                    saveFile(sourceFile, destinationFileUri)
-                }
-                Log.d(LOG_TAG, "...saved file on background, result: $filePath")
-                result.success(filePath)
-            } catch (e: SecurityException) {
-                Log.e(LOG_TAG, "saveFileOnBackground", e)
-                result.error("security_exception", e.localizedMessage, e.toString())
-            } catch (e: Exception) {
-                Log.e(LOG_TAG, "saveFileOnBackground failed", e)
-                result.error("save_file_failed", e.localizedMessage, e.toString())
-            } finally {
-                if (isSourceFileTemp) {
-                    Log.d(LOG_TAG, "Deleting source file: ${sourceFile.path}")
-                    sourceFile.delete()
-                }
-            }
-        }
-    }
-
     private fun saveFile(
             sourceFile: File,
             destinationFileUri: Uri
     ): String {
         Log.d(LOG_TAG, "Saving file '${sourceFile.path}' to '${destinationFileUri.path}'")
-        sourceFile.inputStream().use { inputStream ->
-            activity?.contentResolver?.openOutputStream(destinationFileUri).use { outputStream ->
-                outputStream as java.io.FileOutputStream
-                outputStream.channel.truncate(0)
-                inputStream.copyTo(outputStream)
-            }
-        }
-        Log.d(LOG_TAG, "Saved file to '${destinationFileUri.path}'")
+        val contentResolver = activity?.contentResolver
+                ?: throw IOException("No activity is available")
+        sourceFile.inputStream().use { writeToDocument(contentResolver, it, destinationFileUri) }
         return destinationFileUri.path!!
     }
 

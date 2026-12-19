@@ -5,7 +5,7 @@
 
 package com.kineapps.flutter_file_dialog
 
-import android.app.Activity
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -17,8 +17,14 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
+import java.io.ByteArrayInputStream
 
-class FlutterFileDialogPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
+/** Resolves a picked tree URI into a [DocumentFile]. */
+internal typealias TreeDirectoryResolver = (context: Context, directoryUri: Uri) -> DocumentFile?
+
+class FlutterFileDialogPlugin internal constructor(
+        private val resolveTreeDirectory: TreeDirectoryResolver
+) : FlutterPlugin, ActivityAware, MethodCallHandler {
     private var fileDialog: FileDialog? = null
     private var pluginBinding: FlutterPlugin.FlutterPluginBinding? = null
     private var activityBinding: ActivityPluginBinding? = null
@@ -28,6 +34,13 @@ class FlutterFileDialogPlugin : FlutterPlugin, ActivityAware, MethodCallHandler 
     // into the same subdirectory (queries can be slow, especially for cloud
     // providers).
     private val directoryCache = DirectoryCache()
+
+    // Serialize directory lookup/creation so concurrent saves to the same new
+    // subdirectory do not race and cause DocumentsProvider to create duplicates
+    // such as "images (1)".
+    private val directoryCreationLock = Any()
+
+    constructor() : this(DocumentFile::fromTreeUri)
 
     companion object {
         const val LOG_TAG = "FlutterFileDialogPlugin"
@@ -216,41 +229,18 @@ class FlutterFileDialogPlugin : FlutterPlugin, ActivityAware, MethodCallHandler 
             return
         }
 
-        val relativePath = pathSegments.dropLast(1)
-        val cacheKey = DirectoryCacheKey(directory, relativePath)
+        val directoryUri = Uri.parse(directory)
+        val contentResolver = activity.contentResolver
+        val context = activity.applicationContext ?: activity
 
-        try {
-            val cachedFolder = directoryCache.get(cacheKey)
+        saveOnBackground(result) {
+            val fileUri = createDocumentWithSubdirectories(
+                    context, directory, directoryUri, pathSegments, mimeType)
 
-            // Try the cached folder first; resolve (or re-resolve, if the
-            // cached directory was deleted/renamed) and retry once on failure.
-            var newFile = cachedFolder?.createFile(mimeType, pathSegments.last())
-            if (newFile == null) {
-                if (cachedFolder != null) {
-                    directoryCache.remove(cacheKey)
-                }
-
-                val destinationFolder = resolveAndCacheDirectory(activity, cacheKey)
-                if (destinationFolder == null) {
-                    result.error("directory_create_failed", "Failed to create the target directory", null)
-                    return
-                }
-
-                newFile = destinationFolder.createFile(mimeType, pathSegments.last())
+            ByteArrayInputStream(data).use { input ->
+                writeToDocument(contentResolver, input, fileUri)
             }
-
-            if (newFile == null) {
-                directoryCache.remove(cacheKey)
-                result.error("file_create_failed", "Failed to create the target file", null)
-                return
-            }
-
-            writeFile(activity, data, newFile.uri)
-            result.success(newFile.uri.path)
-        } catch (e: Exception) {
-            directoryCache.remove(cacheKey)
-            Log.e(LOG_TAG, "saveFileToDirectory failed", e)
-            result.error("file_create_failed", e.localizedMessage, e.toString())
+            fileUri.path
         }
 
         Log.d(LOG_TAG, "saveFileToDirectory - OUT")
@@ -269,6 +259,59 @@ class FlutterFileDialogPlugin : FlutterPlugin, ActivityAware, MethodCallHandler 
         return segments
     }
 
+    private fun createDocumentWithSubdirectories(
+            context: Context,
+            directory: String,
+            directoryUri: Uri,
+            pathSegments: List<String>,
+            mimeType: String
+    ): Uri {
+        val relativePath = pathSegments.dropLast(1)
+        val leafName = pathSegments.last()
+        val cacheKey = DirectoryCacheKey(directory, relativePath)
+
+        try {
+            val cachedFolder = directoryCache.get(cacheKey)
+
+            // Try the cached folder first; resolve (or re-resolve, if the
+            // cached directory was deleted/renamed) and retry once on failure.
+            var newFile = cachedFolder?.createFile(mimeType, leafName)
+            if (newFile == null) {
+                val destinationFolder = synchronized(directoryCreationLock) {
+                    if (cachedFolder != null && directoryCache.get(cacheKey) === cachedFolder) {
+                        directoryCache.remove(cacheKey)
+                    }
+                    directoryCache.get(cacheKey)
+                            ?: resolveAndCacheDirectory(context, directoryUri, cacheKey)
+                } ?: throw DocumentSaveException(
+                        "directory_create_failed",
+                        "Failed to create the target directory")
+
+                newFile = destinationFolder.createFile(mimeType, leafName)
+                if (newFile == null) {
+                    synchronized(directoryCreationLock) {
+                        if (directoryCache.get(cacheKey) === destinationFolder) {
+                            directoryCache.remove(cacheKey)
+                        }
+                    }
+                }
+            }
+
+            if (newFile == null) {
+                throw DocumentSaveException(
+                        "file_create_failed",
+                        "Failed to create the target file")
+            }
+
+            return newFile.uri
+        } catch (e: Exception) {
+            if (e !is DocumentSaveException) {
+                directoryCache.remove(cacheKey)
+            }
+            throw e
+        }
+    }
+
     /** Creates (or reuses) the directory segments below [parent]. */
     private fun ensureDirectory(parent: DocumentFile, segments: List<String>): DocumentFile? {
         var directory = parent
@@ -284,31 +327,14 @@ class FlutterFileDialogPlugin : FlutterPlugin, ActivityAware, MethodCallHandler 
     }
 
     private fun resolveAndCacheDirectory(
-            activity: Activity,
+            context: Context,
+            directoryUri: Uri,
             cacheKey: DirectoryCacheKey
     ): DocumentFile? {
-        val context = activity.applicationContext ?: activity
-        val outputFolder: DocumentFile? = DocumentFile.fromTreeUri(context, Uri.parse(cacheKey.treeUri))
-        if (outputFolder == null) {
-            return null
-        }
-
+        val outputFolder = resolveTreeDirectory(context, directoryUri) ?: return null
         val destinationFolder = ensureDirectory(outputFolder, cacheKey.path) ?: return null
         directoryCache.put(cacheKey, destinationFolder)
         return destinationFolder
-    }
-
-    private fun writeFile(
-            activity: Activity,
-            data: ByteArray,
-            destinationFileUri: Uri
-    ) {
-        activity.contentResolver.openOutputStream(destinationFileUri).use { outputStream ->
-            outputStream as java.io.FileOutputStream
-            outputStream.channel.truncate(0)
-            outputStream.write(data)
-        }
-        Log.d(LOG_TAG, "Saved file to '${destinationFileUri.path}'")
     }
 
     private fun createFileDialog(activityBinding: ActivityPluginBinding) {
