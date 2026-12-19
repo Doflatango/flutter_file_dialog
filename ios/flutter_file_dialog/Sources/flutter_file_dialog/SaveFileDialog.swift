@@ -73,9 +73,10 @@ class SaveFileDialog: NSObject, UIDocumentPickerDelegate {
             return
         }
 
-        let fileUrl = pathComponents.reduce(directory!) { url, component in
-            url.appendingPathComponent(String(component), isDirectory: false)
+        let parentDirectory = pathComponents.dropLast().reduce(directory!) { url, component in
+            url.appendingPathComponent(String(component), isDirectory: true)
         }
+        let fileUrl = parentDirectory.appendingPathComponent(String(pathComponents.last!), isDirectory: false)
 
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: fileUrl.path, isDirectory: &isDirectory) {
@@ -109,7 +110,7 @@ class SaveFileDialog: NSObject, UIDocumentPickerDelegate {
         // create missing intermediate directories (if any)
         if pathComponents.count > 1 {
             do {
-                try FileManager.default.createDirectory(at: fileUrl.deletingLastPathComponent(),
+                try FileManager.default.createDirectory(at: parentDirectory,
                                                         withIntermediateDirectories: true)
             } catch {
                 result(FlutterError(code: "directory_create_failed",
