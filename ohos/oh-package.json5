@@ -1,0 +1,11 @@
+{
+  "name": "flutter_file_dialog",
+  "version": "1.0.0",
+  "description": "Dialogs for picking and saving files and directories on OpenHarmony.",
+  "main": "index.ets",
+  "author": "",
+  "license": "BSD-3-Clause",
+  "dependencies": {
+    "@ohos/flutter_ohos": "file:./har/flutter.har"
+  }
+}
