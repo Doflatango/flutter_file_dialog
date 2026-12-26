@@ -22,6 +22,17 @@ rootProject.allprojects {
 
 apply plugin: 'com.android.library'
 
+// AGP 9+ has built-in Kotlin support when android.builtInKotlin=true.
+// Apply the Kotlin Gradle Plugin on older AGP or when built-in Kotlin is off.
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0] as int
+def builtInKotlin = providers.gradleProperty("android.builtInKotlin")
+        .map { it.toBoolean() }
+        .orElse(agpMajor >= 9)
+        .get()
+if (agpMajor < 9 || !builtInKotlin) {
+    apply plugin: 'kotlin-android'
+}
+
 android {
     // Conditional for compatibility with AGP <4.2.
     if (project.android.hasProperty("namespace")) {
@@ -49,10 +60,8 @@ android {
     }
 }
 
-// Flutter applies the app's Kotlin Gradle Plugin to this plugin when built-in
-// Kotlin is off (AGP < 9 or android.builtInKotlin=false). The plugin must not
-// apply KGP itself: Flutter flags any `apply plugin: 'kotlin-android'` line in
-// this file, even inside a branch that never runs.
+// The kotlin {} DSL is only registered when the Kotlin Gradle Plugin is applied;
+// under built-in Kotlin (no KGP) it is absent, so guard the configuration.
 plugins.withId("org.jetbrains.kotlin.android") {
     kotlin {
         compilerOptions {
